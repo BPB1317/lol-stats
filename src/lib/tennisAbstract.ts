@@ -60,3 +60,17 @@ export function useTaPlayer(name: string | null, tour: string) {
   const current = state && state.key === key ? state : null
   return { loading: !!name && !current, data: current?.data, error: current?.error }
 }
+
+// ── Elo hebdomadaire (fonction « ta-elo ») ─────────────────────────
+
+export interface TaEloList { tour: 'ATP' | 'WTA'; lastUpdate: string | null; rows: { player: string; elo: number; helo: number | null; celo: number | null; gelo: number | null }[] }
+
+export async function fetchTaElo(tour: 'ATP' | 'WTA'): Promise<{ data?: TaEloList; error?: string }> {
+  const { data, error } = await supabase.functions.invoke('ta-elo', { body: { tour } })
+  if (error || !data?.rows) {
+    let msg = 'Tennis Abstract indisponible'
+    try { const body = await (error as { context?: Response })?.context?.json(); if (body?.error) msg = body.error } catch { /* réponse illisible */ }
+    return { error: msg }
+  }
+  return { data: data as TaEloList }
+}

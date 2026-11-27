@@ -72,6 +72,10 @@ Pour le refaire sur une base vide :
 
 ## Fonction Supabase
 
+`supabase/functions/ta-elo` : lit le classement Elo hebdomadaire de Tennis Abstract (ATP / WTA). L'espace Kelicful
+l'utilise pour remplacer la liste automatiquement (vérification à l'ouverture de la page Elo si la liste a plus de 2 jours,
+remplacement seulement si Tennis Abstract a publié plus récent). Le collage manuel reste disponible en secours.
+
 `supabase/functions/ta-player` : relais qui lit la fiche publique d'un joueur sur Tennis Abstract (splits carrière / 52 semaines,
 main, classement) pour le calculateur tennis. Réservé aux comptes connectés, déployée avec « Verify JWT » désactivé
 (elle vérifie la session elle-même). Une fiche est relue au plus une fois par 24 h (table `ta_player_cache`).

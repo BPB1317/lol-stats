@@ -1,11 +1,12 @@
 // Elo tennis ATP / WTA : tableau des joueurs, Elo combinés, calculateur de match, mise à jour par collage.
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { TennisElo } from '@/types/betting'
 import { useSettings, useTennisElo, replaceTennisElo, updateSettings } from '@/hooks/useBetting'
 import { parseEloPaste, combinedElo, eloProb, SURFACES, type Surface, type SurfaceWeights } from '@/lib/tennis'
 import { formatPct } from '@/lib/betStats'
 import { notify } from '@/lib/toast'
 import { TaSplits } from '@/components/tennis/TaSplits'
+import { fetchTaElo } from '@/lib/tennisAbstract'
 
 const r1 = (v: number | null | undefined) => (v == null ? '—' : Number(v).toFixed(1))
 const odd = (p: number) => (p > 0 ? (1 / p).toFixed(2) : '—')
@@ -120,8 +121,61 @@ function WeightsPanel({ weights }: { weights: SurfaceWeights }) {
   )
 }
 
-function PasteUpdate({ tour, count }: { tour: 'ATP' | 'WTA'; count: number }) {
-  const [open, setOpen] = useState(false)
+const CHECK_KEY = (tour: string) => `sk-elo-check-${tour}`
+const DAY = 86_400_000
+
+/**
+ * Elo repris automatiquement de Tennis Abstract (mis à jour chaque semaine là-bas).
+ * À l'ouverture de la page : si la liste a plus de 2 jours et n'a pas été vérifiée depuis 6 h sur cet appareil,
+ * on relit le classement ; on remplace la liste seulement si Tennis Abstract a publié une version plus récente.
+ * Le collage manuel reste disponible en secours.
+ */
+function EloSync({ tour, count, updated }: { tour: 'ATP' | 'WTA'; count: number; updated: string }) {
+  const [status, setStatus] = useState<{ kind: 'idle' | 'busy' | 'ok' | 'error'; text?: string }>({ kind: 'idle' })
+  const [pasteOpen, setPasteOpen] = useState(false)
+  const started = useRef(false)
+
+  const sync = async (force: boolean) => {
+    setStatus({ kind: 'busy', text: 'Vérification sur Tennis Abstract…' })
+    try { localStorage.setItem(CHECK_KEY(tour), String(Date.now())) } catch { /* stockage indisponible */ }
+    const { data, error } = await fetchTaElo(tour)
+    if (!data) return setStatus({ kind: 'error', text: error })
+    const taDate = data.lastUpdate ?? ''
+    const ours = updated.slice(0, 10)
+    const fr = (d: string) => d.split('-').reverse().join('/')
+    if (!force && ours && taDate && ours >= taDate) return setStatus({ kind: 'ok', text: `À jour : dernière liste Tennis Abstract du ${fr(taDate)}.` })
+    const err = await replaceTennisElo(tour, data.rows)
+    if (err) return setStatus({ kind: 'error', text: `Mise à jour impossible : ${err.message}` })
+    setStatus({ kind: 'ok', text: `Liste ${tour} remplacée : ${data.rows.length} joueurs (Tennis Abstract du ${taDate ? fr(taDate) : '?'}).` })
+    notify('ok', `Elo ${tour} mis à jour depuis Tennis Abstract`)
+  }
+
+  useEffect(() => {
+    if (started.current) return
+    started.current = true
+    const stale = !updated || Date.now() - new Date(updated).getTime() > 2 * DAY
+    let lastCheck = 0
+    try { lastCheck = Number(localStorage.getItem(CHECK_KEY(tour)) ?? 0) } catch { /* stockage indisponible */ }
+    if (stale && Date.now() - lastCheck > DAY / 4) void sync(false)
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- une seule vérification à l'ouverture
+  }, [])
+
+  return (
+    <section className="panel p-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="text-sm font-semibold">Elo Tennis Abstract</h2>
+        <button onClick={() => sync(true)} disabled={status.kind === 'busy'} className="btn-ghost px-3 py-1.5 text-xs disabled:opacity-50">Mettre à jour maintenant</button>
+      </div>
+      <p className="mt-1 text-xs text-muted">Repris automatiquement chaque semaine (vérifié à l'ouverture de la page), plus besoin de coller le tableau.</p>
+      {status.text && <p className={`mt-2 text-xs ${status.kind === 'error' ? 'text-loss' : 'text-muted'}`}>{status.text}</p>}
+      <button onClick={() => setPasteOpen(o => !o)} className="mt-2 text-[11px] text-faint underline underline-offset-2 hover:text-ink">{pasteOpen ? 'Masquer le collage manuel' : 'Coller un tableau à la main (secours)'}</button>
+      {pasteOpen && <PasteUpdate tour={tour} count={count} embedded />}
+    </section>
+  )
+}
+
+function PasteUpdate({ tour, count, embedded = false }: { tour: 'ATP' | 'WTA'; count: number; embedded?: boolean }) {
+  const [open, setOpen] = useState(embedded)
   const [text, setText] = useState('')
   const [busy, setBusy] = useState(false)
   const parsed = useMemo(() => (text.trim() ? parseEloPaste(text) : null), [text])
@@ -131,14 +185,16 @@ function PasteUpdate({ tour, count }: { tour: 'ATP' | 'WTA'; count: number }) {
     const err = await replaceTennisElo(tour, parsed.rows)
     setBusy(false)
     if (err) notify('error', `Mise à jour impossible : ${err.message}`)
-    else { notify('ok', `${parsed.rows.length} joueurs ${tour} mis à jour`); setText(''); setOpen(false) }
+    else { notify('ok', `${parsed.rows.length} joueurs ${tour} mis à jour`); setText(''); if (!embedded) setOpen(false) }
   }
   return (
-    <section className="panel p-4">
-      <div className="flex items-center justify-between gap-2">
-        <h2 className="text-sm font-semibold">Mettre à jour par collage</h2>
-        <button onClick={() => setOpen(o => !o)} className="btn-ghost px-3 py-1.5 text-xs">{open ? 'Fermer' : 'Coller un tableau'}</button>
-      </div>
+    <section className={embedded ? 'mt-2' : 'panel p-4'}>
+      {!embedded && (
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="text-sm font-semibold">Mettre à jour par collage</h2>
+          <button onClick={() => setOpen(o => !o)} className="btn-ghost px-3 py-1.5 text-xs">{open ? 'Fermer' : 'Coller un tableau'}</button>
+        </div>
+      )}
       {open && (
         <div className="mt-3 space-y-2">
           <p className="text-xs text-muted">Copiez le tableau de Tennis Abstract (en-têtes compris) ou un CSV « joueur ; Elo ; dur ; terre ; gazon », puis collez-le ici.</p>
@@ -188,7 +244,7 @@ export function TennisEloPage({ tour }: { tour: 'ATP' | 'WTA' }) {
         <Calculator players={players} weights={weights} tour={tour} />
         <div className="space-y-4">
           <WeightsPanel weights={weights} />
-          <PasteUpdate tour={tour} count={players.length} />
+          <EloSync key={tour} tour={tour} count={players.length} updated={updated} />
         </div>
       </div>
 
@@ -200,7 +256,7 @@ export function TennisEloPage({ tour }: { tour: 'ATP' | 'WTA' }) {
           <input value={q} onChange={e => setQ(e.target.value)} placeholder="Rechercher un joueur…" className="field ml-auto w-full px-3 py-1.5 text-xs sm:w-56" />
         </div>
         {players.length === 0 ? (
-          <p className="px-4 py-8 text-center text-sm text-muted">Aucun joueur. Collez le tableau de Tennis Abstract ci-dessus (ou attendez l'import de l'Excel).</p>
+          <p className="px-4 py-8 text-center text-sm text-muted">Aucun joueur. Cliquez « Mettre à jour maintenant » ci-dessus.</p>
         ) : (
           <div className="max-h-[70vh] overflow-auto">
             <table className="w-full min-w-[760px] font-mono text-[13px]">
