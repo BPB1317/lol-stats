@@ -5,6 +5,7 @@ import { useSettings, useTennisElo, replaceTennisElo, updateSettings } from '@/h
 import { parseEloPaste, combinedElo, eloProb, SURFACES, type Surface, type SurfaceWeights } from '@/lib/tennis'
 import { formatPct } from '@/lib/betStats'
 import { notify } from '@/lib/toast'
+import { TaSplits } from '@/components/tennis/TaSplits'
 
 const r1 = (v: number | null | undefined) => (v == null ? '—' : Number(v).toFixed(1))
 const odd = (p: number) => (p > 0 ? (1 / p).toFixed(2) : '—')
@@ -82,6 +83,7 @@ function Calculator({ players, weights, tour }: { players: TennisElo[]; weights:
           })}
         </div>
       )}
+      {pa && pb && <TaSplits a={pa.player} b={pb.player} surface={surface} tour={tour} />}
     </section>
   )
 }

@@ -51,6 +51,7 @@ Le schéma complet est dans `supabase/schema.sql`. Chaque évolution passe par u
 | `20261111_05_apparence.sql` | style et mode mémorisés par utilisateur |
 | `20261112_06_onglets.sql` | onglets personnalisés par utilisateur (ordre, masqués) |
 | `20261112_07_live.sql` | case « Live » sur les paris (reprise de la mention live de l'import) |
+| `20261127_08_cache_tennis_abstract.sql` | cache 24 h des fiches joueur Tennis Abstract (fonction `ta-player`) |
 
 Toutes les tables ont la RLS activée (accès aux utilisateurs connectés). **Les inscriptions sont fermées** dans Supabase :
 les comptes se créent par invitation. La table `profiles` relie chaque compte à Squawo ou Kelicful (remplie hors dépôt).
@@ -68,6 +69,12 @@ Pour le refaire sur une base vide :
 2. `npm run import:excel -- "C:/chemin/LoL 2026.xlsx" --dry-run` : rapport de contrôle (chiffres attendus du cahier des charges), rien n'est écrit.
 3. Même commande sans `--dry-run`. Le script refuse de tourner si un import existe déjà, s'arrête sans écrire si un contrôle est en écart,
    et annule tout ce qu'il a écrit si une insertion échoue.
+
+## Fonction Supabase
+
+`supabase/functions/ta-player` : relais qui lit la fiche publique d'un joueur sur Tennis Abstract (splits carrière / 52 semaines,
+main, classement) pour le calculateur tennis. Réservé aux comptes connectés, déployée avec « Verify JWT » désactivé
+(elle vérifie la session elle-même). Une fiche est relue au plus une fois par 24 h (table `ta_player_cache`).
 
 ## Sauvegardes et sécurité des données
 
